@@ -362,3 +362,16 @@ def test_daily_update_sent_next_morning_if_evening_run_missed(tmp_path):
     msg = eng.n.sent[n_before:]
     assert any("daily update" in m and d0.isoformat() in m and "HOLDING" in m and "late" in m for m in msg)
     assert "eod" not in eng.tick(_at(d1, 9, 25))    # only once
+
+
+def test_daily_update_on_no_trade_day_has_reason(tmp_path):
+    daily, bars, d0, _ = _scenario()
+    pc = float(daily.Close.iloc[-2])                        # strong up-day: RSI(2) high, IBS ~1 -> no setup
+    b = {"Open": pc, "High": pc + 400, "Low": pc - 10, "Close": pc + 399}
+    eng = _engine(tmp_path, ScriptedFeed(daily, {d0: b}))
+    eng.tick(_at(d0, 15, 25))
+    assert eng.j.open_position() is None
+    n0 = len(eng.n.sent)
+    assert "eod" in eng.tick(_at(d0, 15, 40))
+    msg = " ".join(eng.n.sent[n0:])
+    assert "daily update" in msg and "NO TRADE" in msg and "RSI(2)" in msg and "IBS" in msg

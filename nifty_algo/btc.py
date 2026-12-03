@@ -345,6 +345,14 @@ class BtcEngine:
                         f"Close ₹{r.Close:,.0f} · P&L <b>{100 * ret:+.2f}%</b> (₹{ret * self.p.capital:+,.0f})\n"
                         f"Target ₹{ps.tp:,.0f} · stop (close basis) ₹{ps.sl:,.0f}{' (break-even)' if ps.sl >= ps.entry else ''}"
                         f" · hard stop ₹{ps.hard:,.0f}")
+        else:
+            trend = bool(r.ema_f > r.ema_m > r.ema_s)
+            risk = self.p.stop_atr * r.atr / r.Close
+            self.n.send(f"₿ <b>BTC daily update — {ds}</b> (UTC close)\nResult: <b>NO TRADE</b> · close ₹{r.Close:,.0f}\n"
+                        f"Trend EMA20&gt;EMA50&gt;EMA200: {'✅' if trend else '❌'} · "
+                        f"breakout needs close &gt; ₹{r.hh_prev:,.0f} ({100 * (r.hh_prev / r.Close - 1):+.1f}%) · "
+                        f"stop size {100 * risk:.1f}% ({'✅' if risk <= self.p.max_risk else '❌ >10%'})\n"
+                        "Next check: 05:30 IST (next UTC close)")
 
     def _live_counts(self):
         out = {"ALL": {"wins": 0, "losses": 0}, "BREAKOUT": {"wins": 0, "losses": 0}}

@@ -272,7 +272,7 @@ class Engine:
             return
         self.j.set("eod_done", d)
         with self.j.conn() as c:
-            r = c.execute("SELECT action, price FROM decisions WHERE trade_date=? AND phase='DECISION'", (d,)).fetchone()
+            r = c.execute("SELECT action, price, reasons, features FROM decisions WHERE trade_date=? AND phase='DECISION'", (d,)).fetchone()
             closed = c.execute("SELECT * FROM positions WHERE status='CLOSED' AND exit_date=?", (d,)).fetchone()
         pos = self.j.open_position()
         p = self.cfg.strategy
@@ -304,6 +304,22 @@ class Engine:
                    + (f": {closed['entry_price']:,.2f} → {closed['exit_price']:,.2f}, net ₹{closed['net_inr']:+,.0f}" if closed is not None else "")
                    + f"\nLive record: {s['trades']} trades, win {s['win_pct']}%")
             self.n.send(txt)
+        else:
+            # flat: short note so every session is accounted for, with the reason
+            f = json.loads(r["features"] or "{}") if r else {}
+            p_ = self.cfg.strategy
+            px = r["price"] if r and r["price"] is not None else f.get("Close")
+            trend_ok = f.get("Close") is not None and f.get("sma_trend") is not None and f["Close"] > f["sma_trend"]
+            lines = [f"📒 <b>{esc(self.cfg.name)} daily update — {d}</b>{late}",
+                     f"Result: <b>{esc(r['action'].replace('_', ' ')) if r else 'NO TRADE'}</b>"
+                     + (f" · 15:25 price {px:,.2f}" if px else "")]
+            if f:
+                lines.append(f"Trend (above SMA{p_.trend_sma} {f.get('sma_trend') or 0:,.0f}): {'✅' if trend_ok else '❌'} · "
+                             f"RSI(2) {f.get('rsi', 0):.1f} (needs &lt;{p_.rsi_entry:g}) · IBS {f.get('ibs', 0):.2f} (needs &lt;{p_.ibs_entry:g})")
+            elif r and r["reasons"]:
+                lines.append(esc(" · ".join(json.loads(r["reasons"]))[:200]))
+            lines.append("Next check: next session 15:25 IST")
+            self.n.send("\n".join(lines))
 
     # ================================================================ helpers
     def _fresh(self, snap, now) -> bool:
