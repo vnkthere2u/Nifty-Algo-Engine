@@ -65,3 +65,14 @@ def test_live_engine_matches_research_backtest(tmp_path):
     assert np.allclose(live.entry_price.values, ref.entry.values)
     assert np.allclose(live.exit_price.values, ref.exit.values)
     assert ((live.net_inr > 0).values == (ref.ret > 0).values).all()
+
+
+def test_btc_daily_note_on_no_trade_day(tmp_path):
+    rng = np.random.default_rng(1)
+    idx = pd.date_range("2024-01-01", periods=400, freq="D")
+    c = 5e6 * np.exp(np.cumsum(rng.normal(-0.001, 0.02, len(idx))))      # drifting down: no breakout setup
+    d = pd.DataFrame({"Open": c, "High": c * 1.01, "Low": c * 0.99, "Close": c}, index=idx)
+    eng = BtcEngine(Journal(str(tmp_path / "b.db")), feed=None, notifier=Notifier())
+    last = idx[-1] + timedelta(days=1)
+    eng.process(d, datetime(last.year, last.month, last.day, 1, tzinfo=UTC))
+    assert any("BTC daily update" in m and "NO TRADE" in m and "breakout needs" in m for m in eng.n.sent)
