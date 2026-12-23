@@ -140,7 +140,7 @@ if status:
 else:
     st.warning("Engine data not available yet.")
 
-tabs = st.tabs(["NIFTY & BTC signals", "Stock Tracker"])
+tabs = st.tabs(["NIFTY & BTC signals", "Stock Tracker", "Arb Tracker"])
 
 with tabs[0]:
     # ------------------------------------------------------------------ 1. what it's tracking
@@ -312,3 +312,55 @@ with tabs[1]:
             if len(mdec):
                 for _, r in mdec.iterrows():
                     st.markdown(f"**{r.trade_date}** — " + " · ".join(json.loads(r.reasons or "[]")))
+
+
+# ================================================================== ARB TRACKER (intraday lead-lag ideas, paper)
+ARB_INFO = {
+    "ADR": ("ADR premium", "If an Indian company's New York shares ended the night unusually rich (cheap) vs India, buy (short) the Indian share at 09:15, exit at the close.", "55% win, PF 1.30 (2022–26)"),
+    "BANKNIFTY": ("Bank Nifty fade US rally", "If the S&P 500 rose more than 1% last session, short Bank Nifty at 09:15, exit at the close.", "58% win, PF 1.59 (2022–26)"),
+    "GOLDSILVER": ("Gold/Silver ETF catch-up", "If COMEX gold (silver) moved more than 0.5% (1%) overnight, follow it in GOLDBEES (SILVERBEES) at 09:15, exit at the close.", "57% win, PF 1.69 (2024–26)"),
+}
+with tabs[2]:
+    ap = fetch("arb.db")
+    apos = q(ap, "SELECT * FROM positions ORDER BY id")
+    adec = q(ap, "SELECT * FROM decisions ORDER BY trade_date DESC")
+    st.caption("Paper tracking of three intraday lead-lag ideas. Entries at the 09:15 open, exits at the day's close; "
+               "long or short; ₹1 lakh per trade, after costs. Started to see how they perform over a few weeks.")
+    if not len(adec):
+        st.info("Arb Tracker has not run yet. Its first check is at 09:16 IST on the next trading day.")
+    else:
+        last = adec.iloc[0]
+        notes = json.loads(last.features or "{}").get("signals", [])
+        st.markdown(f"**Last check {last.trade_date}:** {last.action.replace('_', ' ').title()} · " + " · ".join(notes))
+        opn = apos[apos.status == "OPEN"] if len(apos) else pd.DataFrame()
+        st.markdown("#### Today's open arb trades")
+        if len(opn):
+            st.dataframe(opn.assign(Side=opn.side, Why=opn.features.map(lambda f: json.loads(f or "{}").get("why", "")))
+                         [["symbol", "Side", "entry_date", "entry_price", "Why"]].rename(
+                columns={"symbol": "Instrument", "entry_date": "Date", "entry_price": "Entry (09:15 open)"}), hide_index=True, width="stretch")
+        else:
+            st.info("No open arb trades.")
+        st.markdown("#### Performance by strategy")
+        cl = apos[apos.status == "CLOSED"] if len(apos) else pd.DataFrame()
+        rows = []
+        for k, (nm, rule, bt) in ARB_INFO.items():
+            t = cl[cl.setup == k] if len(cl) else pd.DataFrame()
+            n = len(t); w = int((t.net_inr > 0).sum()) if n else 0
+            rows.append({"Strategy": nm, "Trades": n, "Win rate": f"{100 * w / n:.0f}%" if n else "—",
+                         "Avg per trade": money(t.net_inr.mean(), True) if n else "—",
+                         "Total P&L": money(t.net_inr.sum(), True) if n else "—", "Backtest": bt})
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        if len(cl):
+            m = st.columns(3)
+            m[0].metric("Closed trades", len(cl)); m[1].metric("Win rate", f"{100 * (cl.net_inr > 0).mean():.0f}%")
+            m[2].metric("Total P&L", money(cl.net_inr.sum(), True))
+            st.markdown("#### Trade log")
+            st.dataframe(cl.assign(Result=(100 * cl.net_inr / CAPITAL).map(lambda x: f"{x:+.2f}%"),
+                                   PnL=cl.net_inr.map(lambda x: money(x, True)),
+                                   Strategy=cl.setup.map(lambda k: ARB_INFO.get(k, (k,))[0]))
+                         .sort_values("id", ascending=False)[["entry_date", "Strategy", "symbol", "side", "entry_price", "exit_price", "Result", "PnL"]]
+                         .rename(columns={"entry_date": "Date", "symbol": "Instrument", "side": "Side", "entry_price": "Entry",
+                                          "exit_price": "Exit", "PnL": "₹ P&L"}), hide_index=True, width="stretch")
+        with st.expander("Strategy rules"):
+            for nm, rule, bt in ARB_INFO.values():
+                st.markdown(f"**{nm}** — {rule} Backtest: {bt}.")
