@@ -28,6 +28,7 @@ from .engine import Engine
 from .feeds import YahooFeed
 from .journal import Journal
 from .momentum import MomentumEngine, MomentumFeed, momentum_db_path
+from .arb import ArbEngine, ArbFeed, arb_db_path
 from .notify import Notifier
 
 log = logging.getLogger("nifty_algo")
@@ -70,6 +71,8 @@ def build_engines(names, cfg_path=None) -> list:
         engines.append(BtcEngine(Journal(btc_db_path()), BtcFeed(), notifier))
     if "momentum" in names:
         engines.append(MomentumEngine(Journal(momentum_db_path()), MomentumFeed(), notifier))
+    if "arb" in names:
+        engines.append(ArbEngine(Journal(arb_db_path()), ArbFeed(), notifier))
     return engines
 
 
@@ -115,7 +118,7 @@ def write_status(engines, result):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=None)
-    ap.add_argument("--strategies", default="nifty,btc,momentum")
+    ap.add_argument("--strategies", default="nifty,btc,momentum,arb")
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--until", default=None, help="HH:MM IST (today); a late start never loops into the next day")
     ap.add_argument("--for", dest="for_min", type=float, default=None, help="loop for N minutes")
