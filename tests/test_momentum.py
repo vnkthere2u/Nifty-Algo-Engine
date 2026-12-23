@@ -107,3 +107,22 @@ def test_live_engine_matches_research_backtest(tmp_path):
         assert live == bt, f"{me.date()}: live {live} vs backtest {bt}"
         checked += 1
     assert checked >= 30
+
+
+def test_split_after_entry_does_not_create_fake_loss(tmp_path):
+    C, n = _panel()
+    eng = _eng(tmp_path)
+    eng.j.set("mom_last_decision", "2025-03")
+    me = C.index[(C.index.year == 2025) & (C.index.month == 4)][-1]
+    nxt = C.index[C.index > me][0]
+    eng.process(C[C.index <= me], n, _at(me))
+    eng.process(C[C.index <= nxt], n, _at(nxt))
+    held = eng.j.open_positions()[0]["symbol"]
+    later = C.index[C.index > nxt][5]
+    before = {h["symbol"]: h["ret_pct"] for h in eng.j.get("mom_view")["holdings"]}
+    eng.process(C[C.index <= later], n, _at(later))
+    ref = {h["symbol"]: h["ret_pct"] for h in eng.j.get("mom_view")["holdings"]}
+    C2 = C.copy(); C2[held] = C2[held] / 5.0                 # Yahoo rescales the whole history after a 5:1 split
+    eng.process(C2[C2.index <= later], n, _at(later, 17, 0))
+    after = {h["symbol"]: h["ret_pct"] for h in eng.j.get("mom_view")["holdings"]}
+    assert after[held] == pytest.approx(ref[held], abs=0.01)  # P&L unchanged by the split

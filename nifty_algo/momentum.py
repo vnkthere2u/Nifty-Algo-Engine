@@ -128,6 +128,15 @@ def rank_table(C: pd.DataFrame, nifty: pd.Series, asof, p: MomParams = MomParams
     return t, regime, float(n.iloc[-1]), float(nsma)
 
 
+def adjusted_entry(C: pd.DataFrame, sym: str, entry_date: str, fallback: float) -> float:
+    """Entry price on the CURRENT adjusted series, so later splits/bonuses cancel out of P&L."""
+    try:
+        v = C.at[pd.Timestamp(entry_date), sym]
+        return float(v) if v == v and v > 0 else fallback
+    except Exception:
+        return fallback
+
+
 def last_weekday_of_month(d) -> pd.Timestamp:
     e = (pd.Timestamp(d) + pd.offsets.MonthEnd(0)).normalize()
     while e.weekday() >= 5:
@@ -258,7 +267,8 @@ class MomentumEngine:
                 continue
             if o["action"] == "SELL" and s in opens:
                 pos = opens[s]
-                ret = px / pos["entry_price"] - 1 - p.cost_pct
+                base = adjusted_entry(C, s, pos["entry_date"], pos["entry_price"])
+                ret = px / base - 1 - p.cost_pct
                 self.j.update_position(pos["id"], status="CLOSED", exit_ts=ts, exit_date=str(fill_day.date()), exit_price=px,
                                        exit_reason=o["why"], gross_pts=px - pos["entry_price"], net_pts=ret * pos["entry_price"],
                                        net_inr=ret * p.capital, last_price=px)
@@ -288,9 +298,15 @@ class MomentumEngine:
                 status = f"⚠️ rank {rank or '—'} (sell at month-end if outside top {p.top})"
             if status != "OK":
                 warns.append(f"{s}: {status}")
-            ret = last / pos["entry_price"] - 1
+            base = adjusted_entry(C, s, pos["entry_date"], pos["entry_price"])
+            ret = last / base - 1
+            ser = C[s].dropna() if s in C.columns else pd.Series(dtype=float)
+            day_move = float(ser.iloc[-1] / ser.iloc[-2] - 1) if len(ser) > 1 else 0.0
+            if abs(day_move) > 0.15:
+                status = f"⚠️ check data: {100 * day_move:+.0f}% in one day (split/bonus or bad tick?)"
+                warns.append(f"{s}: {status}")
             self.j.update_position(pos["id"], last_price=last, last_price_ts=now.isoformat(timespec="seconds"))
-            hold_rows.append({"symbol": s, "entry_date": pos["entry_date"], "entry": pos["entry_price"], "last": last,
+            hold_rows.append({"symbol": s, "entry_date": pos["entry_date"], "entry": base, "last": last,
                               "ret_pct": round(100 * ret, 2), "pnl": round(ret * p.capital), "rank": rank,
                               "exit_level": round(sma, 2) if sma else None, "status": status})
         if not regime:
